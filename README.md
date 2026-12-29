@@ -29,7 +29,8 @@ POST /api/logout   {refresh_token}        -> 200 {revoked: true}
 
 Error codes are machine-readable: `invalid_credentials`, `missing_token`,
 `invalid_token`, `token_expired`, `invalid_refresh_token`,
-`refresh_token_expired`, `refresh_token_reuse_detected`, `validation_failed` (422).
+`refresh_token_expired`, `refresh_token_revoked`,
+`refresh_token_reuse_detected`, `validation_failed` (422).
 
 ## Run it
 
@@ -56,7 +57,7 @@ after logout (blocked).
 php vendor/bin/phpunit
 ```
 
-10 tests, 34 assertions, against a real database: login pair shape, generic
+10 tests, 35 assertions, against a real database: login pair shape, generic
 401s, 422s, protected route with valid/missing/tampered/expired tokens,
 rotation, reuse detection revoking the family, logout revocation and
 unknown refresh tokens. CI runs the same suite on GitHub Actions.
