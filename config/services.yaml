@@ -1,0 +1,18 @@
+parameters:
+    app.jwt_secret: '%env(JWT_SECRET)%'
+    app.access_ttl: '%env(int:ACCESS_TOKEN_TTL)%'
+    app.refresh_ttl: '%env(int:REFRESH_TOKEN_TTL)%'
+
+services:
+    _defaults:
+        autowire: true
+        autoconfigure: true
+    App\:
+        resource: '../src/'
+    App\Service\JwtService:
+        arguments:
+            $secret: '%app.jwt_secret%'
+            $accessTtlSeconds: '%app.access_ttl%'
+    App\Service\AuthService:
+        arguments:
+            $refreshTtlSeconds: '%app.refresh_ttl%'

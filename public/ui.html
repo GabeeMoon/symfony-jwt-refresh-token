@@ -1,0 +1,111 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>JWT Auth — Symfony Refresh Token Rotation</title>
+<style>
+:root{--bg:#011627;--surface:#0B2B47;--surface-2:#12395C;--line:#1E4A6B;--text:#D6DEEB;--muted:#93B4D0;--accent:#7FDBCA;--accent-2:#82AAFF;--success:#ADDB67;--error:#FF5874;--warning:#ECC48D;--on-accent:#011627;--purple:#C792EA}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font-family:"Liberation Sans","Noto Sans",system-ui,sans-serif;padding:34px 40px}
+h1{font-size:54px;margin:0 0 6px}.sub{color:var(--muted);font-size:27px;margin-bottom:24px}
+.card{background:var(--surface);border:2px solid var(--line);border-radius:20px;padding:22px 26px;margin-bottom:18px}
+.row{display:flex;justify-content:space-between;align-items:center;gap:16px}
+.label{color:var(--muted);font-size:23px;text-transform:uppercase;letter-spacing:2px}
+.tok{font-family:"Noto Sans Mono",monospace;font-size:27px;color:var(--accent);word-break:break-all;margin-top:8px}
+.tok.blue{color:var(--accent-2)}
+.big{font-size:40px;font-weight:700}.ok{color:var(--success)}.bad{color:var(--error)}.warn{color:var(--warning)}
+.pill{display:inline-block;padding:6px 20px;border-radius:999px;font-size:24px;font-weight:700;border:2px solid var(--line);color:var(--muted)}
+.pill.on{color:var(--success);border-color:var(--success)}.pill.off{color:var(--error);border-color:var(--error)}
+.actions{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-bottom:20px}
+button{font-size:27px;font-weight:700;border-radius:16px;padding:24px 14px;cursor:pointer;border:2px solid var(--line);background:var(--surface);color:var(--text)}
+button.primary{background:var(--accent);color:var(--on-accent);border-color:var(--accent);grid-column:1/-1;font-size:32px}
+button.danger{border-color:var(--error);color:var(--error)}
+button:disabled{opacity:.35;cursor:default}
+#log{display:flex;flex-direction:column;gap:12px}
+.entry{background:var(--surface);border:2px solid var(--line);border-left:10px solid var(--accent-2);border-radius:14px;padding:16px 20px;font-size:26px;line-height:1.35}
+.entry b{font-family:"Noto Sans Mono",monospace}
+.entry.good{border-left-color:var(--success)}.entry.bad{border-left-color:var(--error)}
+.entry .code{font-weight:700}.entry.good .code{color:var(--success)}.entry.bad .code{color:var(--error)}
+</style></head><body>
+<h1>JWT Authentication</h1>
+<div class="sub">Symfony · short access token · refresh rotation + reuse detection</div>
+<div class="card">
+  <div class="row"><span class="label">Session</span><span class="pill off" id="session">logged out</span></div>
+  <div class="label" style="margin-top:16px">Access token (JWT, 15 min)</div>
+  <div class="tok" id="access">—</div>
+  <div class="row" style="margin-top:14px"><span class="label">Expires in</span><span class="big" id="countdown">--:--</span></div>
+  <div class="label" style="margin-top:14px">Refresh token <span id="gen"></span> (opaque, hashed in DB)</div>
+  <div class="tok blue" id="refresh">—</div>
+</div>
+<div class="actions">
+  <button class="primary" id="login">1 · Login as demo@example.com</button>
+  <button id="me" disabled>2 · GET /api/me</button>
+  <button id="rotate" disabled>3 · Refresh (rotate)</button>
+  <button id="replay" class="danger" disabled>4 · Replay old token</button>
+  <button id="trynew" disabled>5 · Try newest token</button>
+  <button id="logout" disabled>6 · Logout / revoke</button>
+  <button id="afterlogout" disabled>7 · Refresh after logout</button>
+</div>
+<div id="log"></div>
+<script>
+const $=s=>document.querySelector(s);
+let access=null, refresh=null, oldRefresh=null, gen=0, expAt=null;
+const short=t=>t? t.slice(0,26)+'…'+t.slice(-8) : '—';
+function log(code,text,good){
+  const d=document.createElement('div'); d.className='entry '+(good?'good':'bad');
+  d.innerHTML='<span class="code">'+code+'</span> '+text;
+  const box=$('#log'); box.prepend(d);
+  while(box.children.length>4) box.lastChild.remove();
+}
+function render(){
+  $('#access').textContent=short(access); $('#refresh').textContent=short(refresh);
+  $('#gen').textContent=gen? '· generation '+gen : '';
+  const on=!!access;
+  $('#session').textContent=on?'logged in':'logged out';
+  $('#session').className='pill '+(on?'on':'off');
+  $('#me').disabled=!on; $('#rotate').disabled=!refresh;
+  $('#replay').disabled=!oldRefresh; $('#trynew').disabled=!refresh;
+  $('#logout').disabled=!refresh; $('#afterlogout').disabled=!refresh;
+}
+setInterval(()=>{ if(!expAt){$('#countdown').textContent='--:--';return;}
+  let s=Math.max(0,Math.round((expAt-Date.now())/1000));
+  $('#countdown').textContent=String(Math.floor(s/60)).padStart(2,'0')+':'+String(s%60).padStart(2,'0');
+},250);
+async function call(method,url,body,headers){
+  const r=await fetch(url,{method,headers:{'Content-Type':'application/json',...(headers||{})},
+    body:body?JSON.stringify(body):undefined});
+  let d={}; try{d=await r.json()}catch(e){}
+  return [r.status,d];
+}
+function setPair(d){ oldRefresh=refresh; access=d.access_token; refresh=d.refresh_token; gen++; expAt=Date.now()+d.expires_in*1000; render(); }
+$('#login').onclick=async()=>{
+  const [s,d]=await call('POST','/api/login',{email:'demo@example.com',password:'demo-password-123'});
+  if(s===200){ gen=0; oldRefresh=null; setPair(d); log(s,'<b>POST /api/login</b> — access 15 min + refresh 7 days',true); }
+  else log(s,'<b>POST /api/login</b> — '+d.error,false);
+};
+$('#me').onclick=async()=>{
+  const [s,d]=await call('GET','/api/me',null,{Authorization:'Bearer '+access});
+  log(s,'<b>GET /api/me</b> — '+(s===200? d.email+' authenticated' : d.error), s===200);
+};
+$('#rotate').onclick=async()=>{
+  const [s,d]=await call('POST','/api/refresh',{refresh_token:refresh});
+  if(s===200){ setPair(d); log(s,'<b>POST /api/refresh</b> — rotated, generation '+gen+'. Old token is dead.',true); }
+  else log(s,'<b>POST /api/refresh</b> — '+d.error,false);
+};
+$('#replay').onclick=async()=>{
+  const [s,d]=await call('POST','/api/refresh',{refresh_token:oldRefresh});
+  log(s,'<b>Replay old token</b> — '+d.error+'. Family revoked!',false);
+};
+$('#trynew').onclick=async()=>{
+  const [s,d]=await call('POST','/api/refresh',{refresh_token:refresh});
+  if(s===200){ setPair(d); log(s,'<b>Newest token</b> — still valid, rotated to generation '+gen,true); }
+  else { access=null; expAt=null; render(); log(s,'<b>Newest token</b> — also blocked. Login required again.',false); }
+};
+$('#logout').onclick=async()=>{
+  const [s,d]=await call('POST','/api/logout',{refresh_token:refresh});
+  access=null; expAt=null; render();
+  log(s,'<b>POST /api/logout</b> — refresh family revoked',s===200);
+};
+$('#afterlogout').onclick=async()=>{
+  const [s,d]=await call('POST','/api/refresh',{refresh_token:refresh});
+  log(s,'<b>Refresh after logout</b> — '+d.error,false);
+};
+render();
+</script></body></html>
