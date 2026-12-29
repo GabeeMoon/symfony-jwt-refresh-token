@@ -110,8 +110,9 @@ final class AuthApiTest extends WebTestCase
         $d = $this->login();
         [$s] = $this->post('/api/logout', ['refresh_token' => $d['refresh_token']]);
         self::assertSame(200, $s);
-        [$s2] = $this->post('/api/refresh', ['refresh_token' => $d['refresh_token']]);
+        [$s2, $err] = $this->post('/api/refresh', ['refresh_token' => $d['refresh_token']]);
         self::assertSame(401, $s2);
+        self::assertSame('refresh_token_revoked', $err['error']);
     }
     public function testUnknownRefreshTokenIs401(): void
     {
