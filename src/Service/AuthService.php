@@ -40,6 +40,9 @@ final class AuthService
         if (!$row) return ['ok' => false, 'error' => 'invalid_refresh_token'];
         $now = new \DateTimeImmutable();
         if ($row->isRevoked()) {
+            if ($row->getRevokeReason() === 'logout') {
+                return ['ok' => false, 'error' => 'refresh_token_revoked'];
+            }
             $this->revokeFamily($row->getFamilyId(), 'reuse_detected', $now);
             return ['ok' => false, 'error' => 'refresh_token_reuse_detected'];
         }
